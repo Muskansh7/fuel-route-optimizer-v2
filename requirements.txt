@@ -4,3 +4,5 @@ numpy==2.5.3
 scipy==1.18.1
 requests==2.34.2
 zipcodes==3.0.1
+gunicorn==27.0.1
+whitenoise==6.12.0

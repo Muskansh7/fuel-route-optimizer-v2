@@ -71,3 +71,24 @@ class GreedyOptimizerTests(SimpleTestCase):
                 got = float("inf")
             self.assertAlmostEqual(got, expected, places=6,
                                    msg=f"miles={miles} prices={prices} total={total} rng={rng} start={start}")
+
+
+class StopPenaltyTests(SimpleTestCase):
+    def test_penalty_removes_tiny_top_up_stops(self):
+        from routing.services.fuel_optimizer import plan_with_stop_penalty
+
+        rnd = random.Random(7)
+        for _ in range(100):
+            miles = sorted(rnd.uniform(0, 2000) for _ in range(120))
+            prices = [round(rnd.uniform(2.8, 3.6), 3) for _ in miles]
+            try:
+                pure = plan_with_stop_penalty(miles, prices, 2000, 500, 500, 10, 0)
+            except InfeasibleRouteError:
+                continue
+            tuned = plan_with_stop_penalty(miles, prices, 2000, 500, 500, 10, 10)
+            self.assertLessEqual(len(tuned.purchases), len(pure.purchases))
+            self.assertGreaterEqual(tuned.cost / 10 + 1e-9, pure.cost / 10)
+            # The trade is always worth it under the penalty.
+            self.assertLessEqual(tuned.cost / 10 + 10 * len(tuned.purchases),
+                                 pure.cost / 10 + 10 * len(pure.purchases) + 1e-6)
+            self.assertAlmostEqual(tuned.cheapest_possible_cost, pure.cost / 10)

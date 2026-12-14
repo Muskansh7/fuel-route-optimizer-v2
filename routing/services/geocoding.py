@@ -13,6 +13,7 @@ single routing call. The same offline gazetteer geocodes the fuel stations.
 
 from __future__ import annotations
 
+import logging
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -38,6 +39,7 @@ STATE_NAMES = {
     "west virginia": "WV", "wisconsin": "WI", "wyoming": "WY",
 }
 US_STATE_CODES = frozenset(STATE_NAMES.values())
+logger = logging.getLogger(__name__)
 
 # Rough bounding box covering the 50 states, used to reject non-US coordinates.
 US_BOUNDS = {"min_lat": 18.0, "max_lat": 72.0, "min_lon": -180.0, "max_lon": -64.0}
@@ -149,6 +151,10 @@ def geocode(query: str, stats: dict | None = None) -> Location:
         hit = lookup_city(parts[-2], state_part)
         if hit:
             return Location(q, hit[0], hit[1], hit[2], "gazetteer")
+        if re.fullmatch(r"[A-Za-z]{2}", state_part) and not normalize_state(state_part):
+            raise GeocodingError(
+                f"'{state_part.upper()}' is not a US state code. Use a place inside the USA, like 'Dallas, TX'."
+            )
 
     return _nominatim(q, stats)
 
@@ -167,7 +173,10 @@ def _nominatim(query: str, stats: dict | None) -> Location:
         resp.raise_for_status()
         results = resp.json()
     except (requests.RequestException, ValueError) as exc:
-        raise GeocodingError(f"Geocoding service failed for '{query}': {exc}") from exc
+        logger.warning("Nominatim lookup failed for %r: %s", query, exc)
+        raise GeocodingError(
+            f"Couldn't look up '{query}' right now. Use 'City, ST', a ZIP code or 'lat,lon' instead."
+        ) from exc
     if not results:
         raise GeocodingError(
             f"Could not find '{query}' in the USA. Try 'City, ST', a ZIP code or 'lat,lon'."

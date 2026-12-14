@@ -88,3 +88,63 @@ class GeocodingTests(TestCase):
         self.assertEqual(geocode("73301").source, "zip")
         loc = geocode("40.7128, -74.0060")
         self.assertEqual((loc.source, round(loc.latitude, 2)), ("coordinates", 40.71))
+
+
+class EdgeCaseTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("load_fuel_stations", verbosity=0, stdout=open("/dev/null", "w"))
+
+    def setUp(self):
+        cache.clear()
+        station_index.reset()
+        self.client = APIClient()
+
+    def test_no_road_route_is_422(self):
+        from unittest import mock
+
+        resp_obj = mock.Mock(status_code=400)
+        resp_obj.json.return_value = {"code": "NoRoute", "message": "Impossible route"}
+        with mock.patch("routing.services.routing_client.requests.get", return_value=resp_obj):
+            resp = self.client.get("/api/route/", {"start": "Honolulu, HI", "finish": "Los Angeles, CA"})
+        self.assertEqual(resp.status_code, 422)
+        self.assertIn("no drivable road route", resp.json()["error"])
+
+    def test_routing_outage_is_502_without_internal_details(self):
+        import requests
+        from unittest import mock
+
+        with mock.patch("routing.services.routing_client.requests.get",
+                        side_effect=requests.ConnectionError("proxy 10.0.0.1 refused")):
+            resp = self.client.get("/api/route/", {"start": "Dallas, TX", "finish": "Austin, TX"})
+        self.assertEqual(resp.status_code, 502)
+        self.assertNotIn("10.0.0.1", resp.json()["error"])
+
+    def test_unknown_state_code_fails_fast_without_api_call(self):
+        from unittest import mock
+
+        with mock.patch("routing.services.geocoding.requests.get") as get:
+            resp = self.client.get("/api/route/", {"start": "Atlantis, ZZ", "finish": "Austin, TX"})
+        self.assertEqual(resp.status_code, 400)
+        get.assert_not_called()
+
+    def test_gap_longer_than_range_reports_location(self):
+        # A 700-mile line over open water: no station anywhere near it.
+        route = synthetic_route([("Dallas", "TX"), ("Waco", "TX")])
+        route["routes"][0]["geometry"]["coordinates"] = [[-140.0 + i * 0.01, 30.0] for i in range(1300)]
+        route["routes"][0]["distance"] = 700 * 1609.344
+        with mock_osrm(route):
+            resp = self.client.get("/api/route/", {"start": "30,-140", "finish": "30,-127"})
+        self.assertEqual(resp.status_code, 422)
+        self.assertIn("gap_location", resp.json())
+
+    def test_same_start_and_finish(self):
+        route = synthetic_route([("Dallas", "TX"), ("Dallas", "TX")])
+        with mock_osrm(route):
+            resp = self.client.get("/api/route/", {"start": "Dallas, TX", "finish": "Dallas, TX"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["summary"]["total_fuel_cost"], 0)
+
+    def test_frontend_and_healthcheck(self):
+        self.assertContains(self.client.get("/"), "Fuel Route Planner")
+        self.assertEqual(self.client.get("/healthz/").json()["stations_loaded"], 6626)

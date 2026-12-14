@@ -1,0 +1,84 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fuel Route Planner</title>
+  <meta name="description" content="Plan a US truck route with the cheapest fuel stops for a 500-mile range.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+  <link rel="stylesheet" href="{% static 'routing/app.css' %}">
+</head>
+<body>
+<main class="app">
+  <section class="panel" aria-label="Trip planner">
+    <header class="brand">
+      <svg class="shield" viewBox="0 0 40 44" aria-hidden="true">
+        <path d="M20 2c6 3 12 3 17 1 1 4 1 8 0 11H3C2 11 2 7 3 3c5 2 11 2 17-1Z" fill="#B8312F"/>
+        <path d="M3 14h34c-1 13-8 23-17 28C11 37 4 27 3 14Z" fill="#1B4F9C"/>
+        <text x="20" y="34" text-anchor="middle" font-family="Overpass, sans-serif" font-weight="800" font-size="14" fill="#fff">500</text>
+      </svg>
+      <div>
+        <h1>Fuel Route Planner</h1>
+        <p class="lede">Cheapest fuel stops for a 500-mile tank at 10 mpg.</p>
+      </div>
+    </header>
+
+    <form id="trip-form" class="trip-form" novalidate>
+      <label for="start">From</label>
+      <input id="start" name="start" autocomplete="off" placeholder="New York, NY" required>
+      <label for="finish">To</label>
+      <input id="finish" name="finish" autocomplete="off" placeholder="Los Angeles, CA" required>
+      <label for="fuel">Fuel at departure</label>
+      <div class="fuel-row">
+        <input id="fuel" name="start_fuel_gallons" type="range" min="0" max="50" step="1" value="50">
+        <output id="fuel-out" for="fuel">50 gal</output>
+      </div>
+      <button id="plan-btn" type="submit">Plan route</button>
+      <p class="hint">Use a city and state, a ZIP code, or latitude,longitude. Stops that would save less than $10 are skipped.</p>
+    </form>
+
+    <div class="presets" role="group" aria-label="Example trips">
+      <button type="button" data-start="New York, NY" data-finish="Los Angeles, CA">New York to Los Angeles</button>
+      <button type="button" data-start="Chicago, IL" data-finish="Houston, TX">Chicago to Houston</button>
+      <button type="button" data-start="Seattle, WA" data-finish="Miami, FL">Seattle to Miami</button>
+      <button type="button" data-start="Denver, CO" data-finish="Las Vegas, NV">Denver to Las Vegas</button>
+    </div>
+
+    <section class="sign" aria-live="polite" aria-label="Trip totals">
+      <div class="sign-main">
+        <span class="sign-label">Fuel for this trip</span>
+        <span class="sign-price"><span class="dollar">$</span><span id="total" class="seg">----.--</span></span>
+      </div>
+      <dl class="sign-rows">
+        <div><dt>Average price</dt><dd class="seg small" id="avg">-.---</dd></div>
+        <div><dt>Gallons bought</dt><dd class="seg small" id="gallons">---.-</dd></div>
+        <div><dt>Miles</dt><dd class="seg small" id="miles">----</dd></div>
+        <div><dt>Stops</dt><dd class="seg small" id="stops">--</dd></div>
+      </dl>
+    </section>
+
+    <div id="status" class="status" role="status"></div>
+
+    <ol id="itinerary" class="itinerary" aria-label="Fuel stops in order">
+      <li class="empty">Pick an example trip or type two US places to see where to buy fuel.</li>
+    </ol>
+
+    <details id="api" class="api" hidden>
+      <summary>API response</summary>
+      <p class="api-line"><code id="api-request"></code></p>
+      <ul class="api-facts" id="api-facts"></ul>
+      <pre id="api-json" tabindex="0"></pre>
+    </details>
+  </section>
+
+  <div id="map" class="map" role="region" aria-label="Route map"></div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>window.API_URL = "{% url 'trip-plan' %}";</script>
+<script src="{% static 'routing/app.js' %}"></script>
+</body>
+</html>

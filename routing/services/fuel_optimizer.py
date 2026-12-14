@@ -42,6 +42,12 @@ class Purchase:
 class FuelPlan:
     purchases: list[Purchase] = field(default_factory=list)
     fuel_at_arrival_miles: float = 0.0
+    cheapest_possible_cost: float | None = None  # cost before stop-merging, per range unit
+
+    @property
+    def cost(self) -> float:
+        """Cost in (price x miles-of-fuel) units; divide by mpg for dollars."""
+        return sum(p.price * p.miles_of_fuel for p in self.purchases)
 
 
 def plan_fuel_stops(
@@ -50,13 +56,15 @@ def plan_fuel_stops(
     total_miles: float,
     range_miles: float,
     start_fuel_miles: float,
+    exclude: frozenset[int] = frozenset(),
 ) -> FuelPlan:
     """
     miles/prices: candidate stations (any order). Returns the cheapest purchase plan.
     Station indexes in the result refer to positions in the input lists.
     """
     order = sorted(
-        (i for i in range(len(miles)) if -EPS <= miles[i] <= total_miles + EPS),
+        (i for i in range(len(miles))
+         if i not in exclude and -EPS <= miles[i] <= total_miles + EPS),
         key=lambda i: (miles[i], prices[i]),
     )
     pos = [0.0] + [max(0.0, miles[i]) for i in order]
@@ -108,3 +116,54 @@ def plan_fuel_stops(
             plan.purchases.append(Purchase(ref[i], pos[i], cost[i], buy))
         fuel = fuel + buy - need
         i = target
+
+
+def plan_with_stop_penalty(
+    miles: list[float],
+    prices: list[float],
+    total_miles: float,
+    range_miles: float,
+    start_fuel_miles: float,
+    mpg: float,
+    stop_penalty: float,
+) -> FuelPlan:
+    """
+    The pure cheapest plan can include tiny top-up stops that save a few cents.
+    Here every stop "costs" `stop_penalty` dollars (time, wear, hassle): we start
+    from the cheapest plan and drop stations one at a time while
+    fuel cost + penalty x stops keeps going down. `stop_penalty=0` returns the
+    exact cheapest plan.
+    """
+    best = plan_fuel_stops(miles, prices, total_miles, range_miles, start_fuel_miles)
+    cheapest = best.cost / mpg
+    best.cheapest_possible_cost = cheapest
+    if stop_penalty <= 0 or not best.purchases:
+        return best
+
+    def objective(plan: FuelPlan) -> float:
+        return plan.cost / mpg + stop_penalty * len(plan.purchases)
+
+    excluded: set[int] = set()
+    best_obj = objective(best)
+    for _ in range(len(best.purchases) * 3):  # bounded local search
+        improved = None
+        # Small purchases first: they are the ones most likely not worth a stop.
+        for p in sorted(best.purchases, key=lambda p: p.miles_of_fuel):
+            trial_excl = frozenset(excluded | {p.station_index})
+            try:
+                trial = plan_fuel_stops(
+                    miles, prices, total_miles, range_miles, start_fuel_miles, trial_excl
+                )
+            except InfeasibleRouteError:
+                continue
+            obj = objective(trial)
+            if obj < best_obj - 1e-6:
+                improved = (obj, trial, p.station_index)
+                break  # first improvement keeps this fast
+        if not improved:
+            break
+        best_obj, best, idx = improved
+        excluded.add(idx)
+
+    best.cheapest_possible_cost = cheapest
+    return best

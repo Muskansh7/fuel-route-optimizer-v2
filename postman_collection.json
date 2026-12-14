@@ -3,7 +3,12 @@
     "name": "Fuel Route Planner",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
-  "variable": [{ "key": "base_url", "value": "http://127.0.0.1:8000" }],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000"
+    }
+  ],
   "item": [
     {
       "name": "Cross-country (GET) - New York to Los Angeles",
@@ -23,7 +28,12 @@
       "name": "POST JSON - Chicago to Houston, empty-ish tank",
       "request": {
         "method": "POST",
-        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
         "body": {
           "mode": "raw",
           "raw": "{\n  \"start\": \"Chicago, IL\",\n  \"finish\": \"Houston, TX\",\n  \"start_fuel_gallons\": 5\n}"
@@ -32,8 +42,18 @@
       }
     },
     {
+      "name": "Pure cheapest plan (stop_penalty=0)",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/route/?start=New York, NY&finish=Los Angeles, CA&stop_penalty=0"
+      }
+    },
+    {
       "name": "ZIP codes - Seattle to Miami",
-      "request": { "method": "GET", "url": "{{base_url}}/api/route/?start=98101&finish=33101" }
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/route/?start=98101&finish=33101"
+      }
     },
     {
       "name": "Coordinates + GeoJSON output",
@@ -44,17 +64,37 @@
     },
     {
       "name": "Short trip (no stop needed)",
-      "request": { "method": "GET", "url": "{{base_url}}/api/route/?start=Dallas, TX&finish=Austin, TX" }
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/route/?start=Dallas, TX&finish=Austin, TX"
+      }
     },
     {
       "name": "Error - location outside the USA",
-      "request": { "method": "GET", "url": "{{base_url}}/api/route/?start=51.5074,-0.1278&finish=Dallas, TX" }
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/route/?start=51.5074,-0.1278&finish=Dallas, TX"
+      }
     },
     {
       "name": "Map page (open in browser)",
       "request": {
         "method": "GET",
         "url": "{{base_url}}/api/route/map/?start=New York, NY&finish=Los Angeles, CA"
+      }
+    },
+    {
+      "name": "Error - no road route (Hawaii)",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/route/?start=Honolulu, HI&finish=Los Angeles, CA"
+      }
+    },
+    {
+      "name": "Health check",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/healthz/"
       }
     }
   ]

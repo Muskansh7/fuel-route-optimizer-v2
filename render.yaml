@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: fuel-route-optimizer
+    runtime: python
+    plan: free
+    buildCommand: ./build.sh
+    # One worker with threads so the in-memory route cache is shared by all requests.
+    startCommand: gunicorn config.wsgi:application --workers 1 --threads 4 --timeout 60 --bind 0.0.0.0:$PORT
+    healthCheckPath: /healthz/
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.5"
+      - key: DJANGO_DEBUG
+        value: "false"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true

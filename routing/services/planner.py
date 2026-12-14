@@ -8,7 +8,7 @@ import numpy as np
 from django.conf import settings
 
 from . import geocoding, routing_client, station_index
-from .fuel_optimizer import InfeasibleRouteError, plan_fuel_stops
+from .fuel_optimizer import InfeasibleRouteError, plan_with_stop_penalty
 from .geometry import RouteLine, simplify
 
 
@@ -24,6 +24,7 @@ def build_trip_plan(
     finish_query: str,
     start_fuel_gallons: float | None = None,
     corridor_miles: float | None = None,
+    stop_penalty: float | None = None,
 ) -> dict:
     t0 = time.perf_counter()
     cfg = settings.FUEL_ROUTE
@@ -31,6 +32,7 @@ def build_trip_plan(
     range_miles = cfg["VEHICLE_RANGE_MILES"]
     tank_gallons = range_miles / mpg
     start_fuel_gallons = tank_gallons if start_fuel_gallons is None else start_fuel_gallons
+    stop_penalty = cfg["STOP_PENALTY_DOLLARS"] if stop_penalty is None else stop_penalty
     stats = {"routing_api_calls": 0, "geocoding_api_calls": 0, "route_cache_hit": False}
 
     try:
@@ -44,7 +46,7 @@ def build_trip_plan(
             (start.latitude, start.longitude), (finish.latitude, finish.longitude), stats
         )
     except routing_client.RoutingError as exc:
-        raise PlanningError(str(exc), status=502) from exc
+        raise PlanningError(str(exc), status=exc.status) from exc
 
     line = RouteLine(route.coordinates, route.distance_miles)
     stations = station_index.get_index()
@@ -57,22 +59,27 @@ def build_trip_plan(
         mask, mile, off = line.project(stations.lat, stations.lon, corridor)
         idx = np.flatnonzero(mask)
         try:
-            plan = plan_fuel_stops(
+            plan = plan_with_stop_penalty(
                 miles=mile[idx].tolist(),
                 prices=stations.price[idx].tolist(),
                 total_miles=line.total_miles,
                 range_miles=range_miles,
                 start_fuel_miles=start_fuel_gallons * mpg,
+                mpg=mpg,
+                stop_penalty=stop_penalty,
             )
             break
         except InfeasibleRouteError as exc:
             last_error = exc
     else:
+        lat, lon = line.point_at_mile(last_error.gap_start_mile)
         raise PlanningError(
-            f"Cannot complete this trip on a {range_miles:.0f}-mile range: {last_error}",
+            f"This trip can't be done on a {range_miles:.0f}-mile tank: the price list has no "
+            f"station within {range_miles:.0f} miles after mile {last_error.gap_start_mile:.0f} "
+            f"of the route (near {lat:.3f}, {lon:.3f}), even {corridors[-1]:g} miles off the road.",
             extra={
                 "gap_start_mile": round(last_error.gap_start_mile, 1),
-                "gap_end_mile": round(last_error.gap_end_mile, 1),
+                "gap_location": {"latitude": round(lat, 4), "longitude": round(lon, 4)},
             },
         )
 
@@ -123,6 +130,8 @@ def build_trip_plan(
             "starting_fuel_gallons": round(start_fuel_gallons, 2),
             "fuel_left_at_arrival_gallons": round(plan.fuel_at_arrival_miles / mpg, 2),
             "average_price_paid": round(total_cost / total_gallons, 3) if total_gallons else None,
+            "cheapest_possible_fuel_cost": round(plan.cheapest_possible_cost or 0.0, 2),
+            "stop_penalty_dollars": stop_penalty,
             "vehicle_range_miles": range_miles,
             "vehicle_mpg": mpg,
             "station_search_corridor_miles": corridor,

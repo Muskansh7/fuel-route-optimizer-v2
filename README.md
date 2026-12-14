@@ -9,6 +9,12 @@ A Django REST API that takes a start and finish location in the USA and returns:
 Built with **Django 6.1.4** and Django REST Framework. Routing uses the free, keyless
 [OSRM](https://project-osrm.org/) API, and each new trip makes **one routing call**.
 
+**Live demo:** _LIVE_URL_ (Render free tier: the first request after 15 idle minutes takes ~30–50 s to wake up).
+
+- `/` demo frontend (map, price-sign totals, stop list, raw API response)
+- `/api/route/?start=New York, NY&finish=Los Angeles, CA` JSON API
+- `/healthz/` health check
+
 ---
 
 ## Quick start
@@ -21,13 +27,13 @@ python manage.py load_fuel_stations                   # ~3 s, fully offline
 python manage.py runserver
 ```
 
-Then try:
+Then open the demo frontend at `http://127.0.0.1:8000/`, or call the API:
 
 ```
 GET http://127.0.0.1:8000/api/route/?start=New York, NY&finish=Los Angeles, CA
 ```
 
-or open the map: `http://127.0.0.1:8000/api/route/map/?start=New York, NY&finish=Los Angeles, CA`
+A simpler server-rendered map is also at `/api/route/map/?start=...&finish=...`.
 
 Run the tests (no network needed, the routing API is mocked):
 
@@ -45,6 +51,7 @@ python manage.py test routing
 |----------------------|----------|-------------|
 | `start`, `finish`    | yes      | `"City, ST"`, `"City, State"`, a ZIP code, `"lat,lon"`, or any US address |
 | `start_fuel_gallons` | no       | Fuel in the tank at departure, 0–50. **Default: full tank (50 gal)** |
+| `stop_penalty`       | no       | Dollars a stop must save to be worth making. **Default 10.** `0` returns the pure cheapest plan (which can include 2-gallon top-ups) |
 | `corridor_miles`     | no       | How far a station may be from the route. Default 5, widening to 10/20/35 automatically if a stretch has no stations |
 | `output`             | no       | `json` (default) or `geojson` (a FeatureCollection you can paste into geojson.io) |
 
@@ -83,7 +90,8 @@ POST takes the same fields as a JSON body.
 ```
 
 Errors return `{"error": "..."}` with `400` (bad input or location outside the USA),
-`422` (a stretch is longer than 500 miles with no station), or `502` (routing service down).
+`422` (no road route, e.g. Hawaii, or a stretch longer than 500 miles with no listed station),
+`429` (rate limit, 60/min per IP), or `502` (routing service down).
 
 ### `GET /api/route/map/`
 
@@ -123,6 +131,12 @@ station its **mile marker** along the route and its **distance from the route**.
 This greedy is optimal for a fixed route. `test_optimizer.py` checks it against an exact
 dynamic-programming solver on 300 random instances.
 
+The pure cheapest plan sometimes adds a 2–3 gallon top-up stop that saves only a few cents.
+So by default each stop must save at least `$10` (`stop_penalty`): starting from the
+cheapest plan, stations are dropped one at a time while *fuel cost + $10 × stops*
+keeps falling. On a New York → Los Angeles test route this cut 8 stops to 6 for $0.97 more.
+The response reports `cheapest_possible_fuel_cost` alongside the plan's actual cost.
+
 **Performance:** a 2,800-mile cross-country plan takes ~35 ms of compute once the station
 index is warm (~140 ms on the first request). End-to-end time is dominated by the single
 OSRM call.
@@ -138,8 +152,10 @@ OSRM call.
   so each station sits at its town's centroid. That is why the 5-mile corridor exists, and
   `distance_from_route_miles` is approximate.
 - **Small detours are ignored** when comparing prices (stations are within a few miles of the road).
-- **Cost-optimal can mean a short top-up stop.** The optimiser minimises dollars, not number of stops.
-  A per-stop penalty would be an easy extension.
+- **Stops vs. cents.** The default `$10` stop penalty trades a few cents for fewer stops; pass
+  `stop_penalty=0` for the strictly cheapest plan.
+- **Alaska/Hawaii.** The price list has no Alaska or Hawaii stations (and Canadian rows are dropped),
+  so those trips return a clear `422`.
 - **OSRM demo server** is fine for an assessment but not for production traffic. Set
   `OSRM_BASE_URL` to a self-hosted OSRM (or swap the client in `routing_client.py`).
 - The cache is in-process (`LocMemCache`). Use Redis in production so workers share it.
@@ -159,11 +175,22 @@ routing/
     fuel_optimizer.py      greedy optimal refuelling
     planner.py             orchestration + response shape
   views.py / serializers.py / urls.py
-  templates/routing/map.html  Leaflet map
+  templates/routing/index.html  demo frontend (static/routing/app.js, app.css)
+  templates/routing/map.html    simple server-rendered Leaflet map
   tests/                   optimiser proof-by-DP, API tests with mocked OSRM
 data/fuel-prices.csv       supplied price file
 postman_collection.json    ready-made requests for the demo
 ```
+
+## Deployment (Render)
+
+`render.yaml` describes the service. `build.sh` installs dependencies, collects static files,
+creates the SQLite database and loads the stations at build time, so the running app only reads.
+It runs gunicorn with one worker and four threads, so the in-memory route cache is shared.
+
+1. Render dashboard → **New → Blueprint** → pick this repo (or **New → Web Service** with
+   build command `./build.sh` and start command from `render.yaml`).
+2. Set `DJANGO_SECRET_KEY` (the blueprint generates one), `DJANGO_DEBUG=false`, `PYTHON_VERSION=3.13.5`.
 
 ## Configuration (environment variables)
 
@@ -172,5 +199,7 @@ postman_collection.json    ready-made requests for the demo
 | `OSRM_BASE_URL` | `https://router.project-osrm.org` |
 | `NOMINATIM_URL` | `https://nominatim.openstreetmap.org/search` |
 | `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS` | dev defaults |
+| `API_RATE_LIMIT` | `60/min` |
 
-Map data © OpenStreetMap contributors. Routing by OSRM.
+Map data © OpenStreetMap contributors, tiles © CARTO. Routing by OSRM.
+Seven-segment font: DSEG by Keshikan (SIL OFL 1.1).

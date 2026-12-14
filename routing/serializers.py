@@ -19,6 +19,12 @@ class TripRequestSerializer(serializers.Serializer):
         max_value=50,
         help_text="Max distance a station may be from the route. Default 5, widening automatically if needed.",
     )
+    stop_penalty = serializers.FloatField(
+        required=False,
+        min_value=0,
+        max_value=200,
+        help_text="Dollars a stop must save to be worth making. Default 10; 0 gives the pure cheapest plan.",
+    )
     output = serializers.ChoiceField(
         choices=["json", "geojson"], required=False, default="json"
     )

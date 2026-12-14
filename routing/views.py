@@ -1,5 +1,6 @@
 from urllib.parse import urlencode
 
+from django.http import JsonResponse
 from django.shortcuts import render
 from django.urls import reverse
 from rest_framework import status
@@ -19,6 +20,7 @@ def _plan_from(params):
         data["finish"],
         start_fuel_gallons=data.get("start_fuel_gallons"),
         corridor_miles=data.get("corridor_miles"),
+        stop_penalty=data.get("stop_penalty"),
     )
     return data, plan
 
@@ -70,9 +72,8 @@ class TripPlanView(APIView):
         except PlanningError as exc:
             return Response({"error": str(exc), **exc.extra}, status=exc.status)
 
-        query = urlencode({"start": data["start"], "finish": data["finish"],
-                           **({"start_fuel_gallons": data["start_fuel_gallons"]}
-                              if "start_fuel_gallons" in data else {})})
+        extra = {k: data[k] for k in ("start_fuel_gallons", "stop_penalty") if k in data}
+        query = urlencode({"start": data["start"], "finish": data["finish"], **extra})
         plan["map_url"] = request.build_absolute_uri(f"{reverse('trip-map')}?{query}")
         if data.get("output") == "geojson":
             return Response(to_geojson(plan), status=status.HTTP_200_OK)
@@ -89,3 +90,14 @@ def trip_map_view(request):
         detail = getattr(exc, "detail", str(exc))
         return render(request, "routing/map.html", {"error": detail}, status=400)
     return render(request, "routing/map.html", {"plan": plan})
+
+
+def index_view(request):
+    """Demo frontend: a single page that calls the JSON API with fetch()."""
+    return render(request, "routing/index.html")
+
+
+def healthz_view(request):
+    from .services.station_index import get_index
+
+    return JsonResponse({"status": "ok", "stations_loaded": len(get_index())})

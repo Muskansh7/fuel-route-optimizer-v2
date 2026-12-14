@@ -1,12 +1,6 @@
-"""
-WSGI config for config project.
+"""WSGI config. Warms the station index and gazetteer so the first request is fast."""
 
-It exposes the WSGI callable as a module-level variable named ``application``.
-
-For more information on this file, see
-https://docs.djangoproject.com/en/6.1/howto/deployment/wsgi/
-"""
-
+import logging
 import os
 
 from django.core.wsgi import get_wsgi_application
@@ -14,3 +8,11 @@ from django.core.wsgi import get_wsgi_application
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 
 application = get_wsgi_application()
+
+try:
+    from routing.services import geocoding, station_index
+
+    geocoding._gazetteer()
+    logging.getLogger(__name__).info("Warmed %d fuel stations", len(station_index.get_index()))
+except Exception:  # never block startup on warm-up (e.g. before migrations)
+    logging.getLogger(__name__).exception("Warm-up skipped")

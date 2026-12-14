@@ -8,6 +8,7 @@ Results are cached, so repeated requests for the same trip make no call at all.
 from __future__ import annotations
 
 import hashlib
+import logging
 from dataclasses import dataclass
 
 import requests
@@ -15,10 +16,15 @@ from django.conf import settings
 from django.core.cache import cache
 
 METERS_PER_MILE = 1609.344
+logger = logging.getLogger(__name__)
 
 
 class RoutingError(Exception):
     """Raised when the routing service cannot produce a driving route."""
+
+    def __init__(self, message: str, status: int = 502):
+        super().__init__(message)
+        self.status = status
 
 
 @dataclass
@@ -60,11 +66,17 @@ def get_route(
         )
         data = resp.json()
     except (requests.RequestException, ValueError) as exc:
-        raise RoutingError(f"Routing service unavailable: {exc}") from exc
+        logger.warning("OSRM request failed: %s", exc)
+        raise RoutingError("The routing service didn't respond. Try again in a moment.") from exc
 
-    if resp.status_code != 200 or data.get("code") != "Ok" or not data.get("routes"):
-        message = data.get("message") or data.get("code") or f"HTTP {resp.status_code}"
-        raise RoutingError(f"No driving route found: {message}")
+    code = data.get("code")
+    if code in {"NoRoute", "NoSegment"}:
+        raise RoutingError(
+            "There is no drivable road route between these two places.", status=422
+        )
+    if resp.status_code != 200 or code != "Ok" or not data.get("routes"):
+        logger.warning("OSRM returned %s: %s", resp.status_code, data)
+        raise RoutingError("The routing service couldn't build this route. Try again in a moment.")
 
     best = data["routes"][0]
     route = Route(
