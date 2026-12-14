@@ -183,3 +183,20 @@ class PolylineAndFallbackTests(TestCase):
         self.assertEqual(loc.source, "photon")
         self.assertAlmostEqual(loc.latitude, 38.8977)
         self.assertEqual(stats["geocoding_api_calls"], 2)
+
+
+class RealOsrmFixtureTests(TestCase):
+    """A real router.project-osrm.org response (Dallas -> Fort Worth, captured Dec 2026)."""
+
+    def test_decodes_real_osrm_polyline6(self):
+        from pathlib import Path
+
+        from routing.services import polyline
+
+        encoded = (Path(__file__).parent / "fixtures" / "osrm_dallas_fort_worth.polyline6").read_text().strip()
+        coords = polyline.decode(encoded, 6)
+        # Same route requested as GeoJSON: 588 points with these exact vertices.
+        self.assertEqual(len(coords), 588)
+        self.assertEqual(coords[0].round(6).tolist(), [-96.796754, 32.775944])
+        self.assertEqual(coords[294].round(6).tolist(), [-97.042655, 32.759687])
+        self.assertEqual(coords[-1].round(6).tolist(), [-97.330792, 32.755504])
