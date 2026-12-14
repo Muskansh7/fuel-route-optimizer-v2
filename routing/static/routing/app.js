@@ -127,7 +127,8 @@
       `${ms} ms round trip`,
       `${plan.meta.routing_api_calls} routing API call${plan.meta.routing_api_calls === 1 ? "" : "s"}`,
       `${plan.meta.geocoding_api_calls} geocoding calls`,
-      plan.meta.route_cache_hit ? "route served from cache" : "fresh route",
+      plan.meta.plan_cache_hit ? "whole plan served from cache" : plan.meta.route_cache_hit ? "route served from cache" : "fresh route",
+      `${plan.meta.compute_ms} ms server compute`,
       `cheapest possible fuel: $${money(plan.summary.cheapest_possible_fuel_cost)}`,
       `${plan.meta.candidate_stations_on_route} stations near the route`,
     ];

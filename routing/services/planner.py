@@ -2,14 +2,38 @@
 
 from __future__ import annotations
 
+import hashlib
+import threading
 import time
+from collections import OrderedDict
 
 import numpy as np
 from django.conf import settings
+from django.core.cache import cache
 
 from . import geocoding, routing_client, station_index
 from .fuel_optimizer import InfeasibleRouteError, plan_with_stop_penalty
-from .geometry import RouteLine, simplify
+from .geometry import RouteLine
+
+# Prepared routes (KD-tree etc.) kept in memory so changing a parameter on the
+# same trip skips the geometry work. One gunicorn worker -> shared by all threads.
+_PREPARED: "OrderedDict[str, RouteLine]" = OrderedDict()
+_PREPARED_LOCK = threading.Lock()
+_PREPARED_MAX = 32
+
+
+def _prepared_line(key: str, route) -> RouteLine:
+    with _PREPARED_LOCK:
+        line = _PREPARED.get(key)
+        if line is not None:
+            _PREPARED.move_to_end(key)
+            return line
+    line = RouteLine(route.coordinates, route.distance_miles)
+    with _PREPARED_LOCK:
+        _PREPARED[key] = line
+        while len(_PREPARED) > _PREPARED_MAX:
+            _PREPARED.popitem(last=False)
+    return line
 
 
 class PlanningError(Exception):
@@ -41,6 +65,20 @@ def build_trip_plan(
     except geocoding.GeocodingError as exc:
         raise PlanningError(str(exc), status=400) from exc
 
+    plan_key = "plan:" + hashlib.sha1(
+        f"{start.latitude:.5f},{start.longitude:.5f};{finish.latitude:.5f},{finish.longitude:.5f};"
+        f"{start_fuel_gallons:.3f};{corridor_miles};{stop_penalty:.3f}".encode()
+    ).hexdigest()
+    cached = cache.get(plan_key)
+    if cached is not None:
+        cached["start"]["query"], cached["finish"]["query"] = start.query, finish.query
+        cached["meta"] = {
+            **stats, "route_cache_hit": True, "plan_cache_hit": True,
+            "candidate_stations_on_route": cached["meta"]["candidate_stations_on_route"],
+            "compute_ms": round((time.perf_counter() - t0) * 1000, 1),
+        }
+        return cached
+
     try:
         route = routing_client.get_route(
             (start.latitude, start.longitude), (finish.latitude, finish.longitude), stats
@@ -48,7 +86,8 @@ def build_trip_plan(
     except routing_client.RoutingError as exc:
         raise PlanningError(str(exc), status=exc.status) from exc
 
-    line = RouteLine(route.coordinates, route.distance_miles)
+    line = _prepared_line(routing_client._cache_key(
+        (start.latitude, start.longitude), (finish.latitude, finish.longitude)), route)
     stations = station_index.get_index()
 
     corridors = [corridor_miles] if corridor_miles else [
@@ -112,8 +151,8 @@ def build_trip_plan(
         )
 
     trip_gallons = line.total_miles / mpg
-    geometry = simplify(route.coordinates)
-    return {
+    geometry = line.output_geometry()
+    result = {
         "start": start.as_dict(),
         "finish": finish.as_dict(),
         "route": {
@@ -138,7 +177,10 @@ def build_trip_plan(
         },
         "meta": {
             **stats,
+            "plan_cache_hit": False,
             "candidate_stations_on_route": int(len(idx)),
             "compute_ms": round((time.perf_counter() - t0) * 1000, 1),
         },
     }
+    cache.set(plan_key, result, cfg["ROUTE_CACHE_SECONDS"])
+    return result

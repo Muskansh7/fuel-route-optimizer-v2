@@ -73,8 +73,52 @@ class GreedyOptimizerTests(SimpleTestCase):
                                    msg=f"miles={miles} prices={prices} total={total} rng={rng} start={start}")
 
 
+def brute_force_with_penalty(miles, prices, total, rng, start_fuel, penalty):
+    """Exact integer DP: fuel cost + penalty per stop (a stop = buying > 0)."""
+    stations = sorted(zip(miles, prices))
+    pos = [0] + [m for m, _ in stations] + [total]
+    price = [None] + [p for _, p in stations] + [None]
+
+    @lru_cache(maxsize=None)
+    def best(i, fuel):
+        if i == len(pos) - 1:
+            return 0.0
+        options = []
+        buys = range(0, rng - fuel + 1) if price[i] is not None else [0]
+        d = pos[i + 1] - pos[i]
+        for b in buys:
+            if fuel + b >= d:
+                options.append((b * price[i] + penalty if b else 0.0) + best(i + 1, fuel + b - d))
+        return min(options) if options else float("inf")
+
+    return best(0, start_fuel)
+
+
 class StopPenaltyTests(SimpleTestCase):
-    def test_penalty_removes_tiny_top_up_stops(self):
+    def test_matches_exact_dp_with_stop_penalty(self):
+        from routing.services.fuel_optimizer import plan_with_stop_penalty
+
+        rnd = random.Random(11)
+        checked = 0
+        for _ in range(400):
+            total = rnd.randint(15, 45)
+            rng = rnd.randint(5, 12)
+            miles = rnd.sample(range(1, total), min(rnd.randint(2, 10), total - 1))
+            prices = [round(rnd.uniform(2.5, 5.0), 2) for _ in miles]
+            start = rnd.randint(1, rng)
+            penalty = rnd.choice([0.5, 2.0, 5.0, 12.0])
+            expected = brute_force_with_penalty(miles, prices, total, rng, start, penalty)
+            try:
+                plan = plan_with_stop_penalty(miles, prices, total, rng, start, 1.0, penalty)
+                got = plan.cost + penalty * len(plan.purchases)
+            except InfeasibleRouteError:
+                got = float("inf")
+            self.assertAlmostEqual(got, expected, places=6, msg=(
+                f"miles={miles} prices={prices} total={total} rng={rng} start={start} pen={penalty}"))
+            checked += got != float("inf")
+        self.assertGreater(checked, 100)
+
+    def test_penalty_never_adds_stops_and_reports_cheapest(self):
         from routing.services.fuel_optimizer import plan_with_stop_penalty
 
         rnd = random.Random(7)
@@ -88,7 +132,15 @@ class StopPenaltyTests(SimpleTestCase):
             tuned = plan_with_stop_penalty(miles, prices, 2000, 500, 500, 10, 10)
             self.assertLessEqual(len(tuned.purchases), len(pure.purchases))
             self.assertGreaterEqual(tuned.cost / 10 + 1e-9, pure.cost / 10)
-            # The trade is always worth it under the penalty.
             self.assertLessEqual(tuned.cost / 10 + 10 * len(tuned.purchases),
                                  pure.cost / 10 + 10 * len(pure.purchases) + 1e-6)
             self.assertAlmostEqual(tuned.cheapest_possible_cost, pure.cost / 10)
+            # Purchases are feasible: never more than a tank, never run dry.
+            fuel, at = 500.0, 0.0
+            for p in tuned.purchases:
+                fuel -= p.mile - at
+                self.assertGreaterEqual(fuel, -1e-6)
+                fuel += p.miles_of_fuel
+                self.assertLessEqual(fuel, 500 + 1e-6)
+                at = p.mile
+            self.assertGreaterEqual(fuel - (2000 - at), -1e-6)

@@ -7,6 +7,11 @@ from scipy.spatial import cKDTree
 
 EARTH_RADIUS_MILES = 3958.7613
 DENSIFY_STEP_MILES = 0.5
+# Real OSRM routes carry a vertex every few metres (60k+ points coast to coast).
+# Keeping one vertex per quarter mile loses nothing at a 5-mile corridor and makes
+# every later step ~5x cheaper.
+DECIMATE_STEP_MILES = 0.25
+OUTPUT_STEP_MILES = 1.5
 
 
 def haversine_miles(lat1, lon1, lat2, lon2):
@@ -48,7 +53,12 @@ class RouteLine:
             scale = total_miles / cum[-1]
             seg, cum = seg * scale, cum * scale
         self.total_miles = float(cum[-1])
-        self.lat, self.lon = lat, lon
+
+        # Thin the polyline, keeping the router's true along-road mileage.
+        keep = _decimate_mask(cum, DECIMATE_STEP_MILES)
+        lat, lon, cum = lat[keep], lon[keep], cum[keep]
+        seg = np.diff(cum)
+        self.lat, self.lon, self.cum = lat, lon, cum
 
         # Densify long straight segments so "nearest vertex" ≈ "nearest point on line".
         n_sub = np.maximum(1, np.ceil(seg / DENSIFY_STEP_MILES).astype(int))
@@ -95,12 +105,27 @@ class RouteLine:
             off[hit] = _chord_to_miles(dist[ok])
         return mask, mile, off
 
+    def output_geometry(self, tolerance_deg: float = 0.002) -> list[list[float]]:
+        """A light polyline for the response/map: ~1 vertex per mile, then simplified."""
+        keep = _decimate_mask(self.cum, OUTPUT_STEP_MILES)
+        return simplify(np.column_stack((self.lon[keep], self.lat[keep])), tolerance_deg)
+
     def point_at_mile(self, mile: float) -> tuple[float, float]:
         i = int(np.clip(np.searchsorted(self._d_mile, mile), 0, len(self._d_mile) - 1))
         return float(self._d_lat[i]), float(self._d_lon[i])
 
 
-def simplify(coordinates: list[list[float]], tolerance_deg: float = 0.002) -> list[list[float]]:
+def _decimate_mask(cum: np.ndarray, step: float) -> np.ndarray:
+    """Keep the first vertex in each `step`-mile bucket, plus both ends."""
+    bucket = np.floor(cum / step)
+    keep = np.empty(len(cum), dtype=bool)
+    keep[0] = True
+    keep[1:] = bucket[1:] != bucket[:-1]
+    keep[-1] = True
+    return keep
+
+
+def simplify(coordinates, tolerance_deg: float = 0.002) -> list[list[float]]:
     """Ramer–Douglas–Peucker simplification to keep the response payload small."""
     pts = np.asarray(coordinates, dtype=np.float64)
     n = len(pts)

@@ -9,7 +9,7 @@ A Django REST API that takes a start and finish location in the USA and returns:
 Built with **Django 6.1.4** and Django REST Framework. Routing uses the free, keyless
 [OSRM](https://project-osrm.org/) API, and each new trip makes **one routing call**.
 
-**Live demo:** _LIVE_URL_ (Render free tier: the first request after 15 idle minutes takes ~30–50 s to wake up).
+**Live demo:** https://fuel-route-optimizer-qcyv.onrender.com (Render free tier: the first request after 15 idle minutes takes ~30–50 s to wake up).
 
 - `/` demo frontend (map, price-sign totals, stop list, raw API response)
 - `/api/route/?start=New York, NY&finish=Los Angeles, CA` JSON API
@@ -131,15 +131,23 @@ station its **mile marker** along the route and its **distance from the route**.
 This greedy is optimal for a fixed route. `test_optimizer.py` checks it against an exact
 dynamic-programming solver on 300 random instances.
 
-The pure cheapest plan sometimes adds a 2–3 gallon top-up stop that saves only a few cents.
-So by default each stop must save at least `$10` (`stop_penalty`): starting from the
-cheapest plan, stations are dropped one at a time while *fuel cost + $10 × stops*
-keeps falling. On a New York → Los Angeles test route this cut 8 stops to 6 for $0.97 more.
-The response reports `cheapest_possible_fuel_cost` alongside the plan's actual cost.
+**Fewer, sensible stops.** On real routes the pure cheapest plan makes silly stops
+(0.03 gal in St. Peters MO, 1.4 gal in Lexington NE) to save cents. So by default every
+stop also "costs" `$10` (`stop_penalty`) and the planner minimises
+*fuel dollars + $10 × stops* **exactly**, using the structure from Khuller, Malekian &
+Mestre, *To Fill or Not to Fill* (2011): between consecutive stops you either fill up
+(if the next stop is dearer) or buy just enough to arrive empty. That leaves a small
+set of fuel-on-arrival states per station, solved by a numpy-vectorised DP in ~10 ms.
+It is checked against a brute-force solver on 400 random instances.
+The response reports `cheapest_possible_fuel_cost` next to the plan's cost, so the
+trade-off is visible; `stop_penalty=0` gives the strictly cheapest plan.
 
-**Performance:** a 2,800-mile cross-country plan takes ~35 ms of compute once the station
-index is warm (~140 ms on the first request). End-to-end time is dominated by the single
-OSRM call.
+**Performance.** Real OSRM routes carry 60k+ vertices coast to coast; the planner keeps one
+per quarter mile (along-road mileage preserved), which makes geometry work ~5x cheaper.
+Prepared routes are kept in memory and whole plans are cached for 24 h, so a repeated
+trip is answered without any routing call or recomputation. A new cross-country trip costs
+one OSRM call plus ~50 ms of compute on a laptop (several times that on Render's free
+0.1-CPU instance).
 
 ---
 
