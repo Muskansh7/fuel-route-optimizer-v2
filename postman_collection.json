@@ -1,12 +1,13 @@
 {
   "info": {
     "name": "Fuel Route Planner",
-    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Set base_url to http://127.0.0.1:8000 to run against a local server."
   },
   "variable": [
     {
       "key": "base_url",
-      "value": "http://127.0.0.1:8000"
+      "value": "https://fuel-route-optimizer-qcyv.onrender.com"
     }
   ],
   "item": [

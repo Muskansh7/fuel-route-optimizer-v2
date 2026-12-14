@@ -1,4 +1,4 @@
-# Fuel Route Planner API
+# Fuel Route Planner API (v2)
 
 A Django REST API that takes a start and finish location in the USA and returns:
 
@@ -145,12 +145,19 @@ It is checked against a brute-force solver on 400 random instances.
 The response reports `cheapest_possible_fuel_cost` next to the plan's cost, so the
 trade-off is visible; `stop_penalty=0` gives the strictly cheapest plan.
 
-**Performance.** Real OSRM routes carry 60k+ vertices coast to coast; the planner keeps one
-per quarter mile (along-road mileage preserved), which makes geometry work ~5x cheaper.
-Prepared routes are kept in memory and whole plans are cached for 24 h, so a repeated
-trip is answered without any routing call or recomputation. A new cross-country trip costs
-one OSRM call plus ~50 ms of compute on a laptop (several times that on Render's free
-0.1-CPU instance).
+**Performance.** Real OSRM routes carry 60k+ vertices coast to coast. The geometry is fetched
+as `polyline6` (~5x smaller than GeoJSON), decoded with numpy, and thinned to one vertex per
+quarter mile (along-road mileage preserved). Prepared routes stay in memory and whole plans are
+cached for 24 h. Measured on the live Render free instance (0.1 CPU), Dec 2026:
+
+| Request | End to end | Breakdown (`meta`) |
+|---|---|---|
+| New York → Los Angeles, first time | ~2.7 s | ~1.2 s waiting for OSRM, ~0.6 s planning |
+| Same trip again | ~0.3 s | 0 API calls, plan served from cache |
+| Same route, different options | ~0.5 s | 0 API calls, ~0.1 s planning |
+| Chicago → Houston, first time | ~1.4 s | ~1.0 s OSRM, ~0.1 s planning |
+
+On a laptop the planning step for a cross-country trip is ~50 ms; the rest is the free router.
 
 ---
 
@@ -212,5 +219,5 @@ It runs gunicorn with one worker and four threads, so the in-memory route cache 
 | `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS` | dev defaults |
 | `API_RATE_LIMIT` | `60/min` |
 
-Map data © OpenStreetMap contributors, tiles © CARTO. Routing by OSRM.
+Map data and tiles © OpenStreetMap contributors. Routing by OSRM. Geocoding fallback by Nominatim/Photon.
 Seven-segment font: DSEG by Keshikan (SIL OFL 1.1).

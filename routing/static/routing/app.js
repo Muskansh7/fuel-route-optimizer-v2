@@ -15,10 +15,10 @@
 
   // ---- Map --------------------------------------------------------------
   const map = L.map("map", { zoomControl: true }).setView([39.5, -98.35], 4);
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
-    maxZoom: 18,
-    subdomains: "abcd",
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a> | Routing: OSRM',
+  // Standard OpenStreetMap tiles: no API key (CARTO basemaps now require one).
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors | Routing: OSRM',
   }).addTo(map);
   const layer = L.layerGroup().addTo(map);
   const stopMarkers = new Map();
