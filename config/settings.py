@@ -22,6 +22,10 @@ DEBUG = env_bool("DJANGO_DEBUG", True)
 ALLOWED_HOSTS = [h for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver").split(",") if h]
 CSRF_TRUSTED_ORIGINS = [o for o in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if o]
 
+# Django's default "same-origin" strips the Referer from cross-site requests, and
+# OpenStreetMap's tile servers block map tiles requested without one.
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
+
 # Render injects the public hostname; trust it automatically.
 if render_host := os.environ.get("RENDER_EXTERNAL_HOSTNAME"):
     ALLOWED_HOSTS.append(render_host)

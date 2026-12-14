@@ -15,9 +15,11 @@
 
   // ---- Map --------------------------------------------------------------
   const map = L.map("map", { zoomControl: true }).setView([39.5, -98.35], 4);
-  // Standard OpenStreetMap tiles: no API key (CARTO basemaps now require one).
+  // Standard OpenStreetMap tiles: no API key. OSM requires the page's Referer on
+  // tile requests, so send our origin explicitly.
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
+    referrerPolicy: "strict-origin-when-cross-origin",
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors | Routing: OSRM',
   }).addTo(map);
   const layer = L.layerGroup().addTo(map);

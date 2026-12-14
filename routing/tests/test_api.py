@@ -147,7 +147,10 @@ class EdgeCaseTests(TestCase):
         self.assertEqual(resp.json()["summary"]["total_fuel_cost"], 0)
 
     def test_frontend_and_healthcheck(self):
-        self.assertContains(self.client.get("/"), "Fuel Route Planner")
+        page = self.client.get("/")
+        self.assertContains(page, "Fuel Route Planner")
+        # OpenStreetMap blocks tile requests that arrive without a Referer.
+        self.assertEqual(page["Referrer-Policy"], "strict-origin-when-cross-origin")
         self.assertEqual(self.client.get("/healthz/").json()["stations_loaded"], 6626)
 
 
