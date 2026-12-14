@@ -9,11 +9,14 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import time
 from dataclasses import dataclass
 
 import requests
 from django.conf import settings
 from django.core.cache import cache
+
+from . import polyline
 
 METERS_PER_MILE = 1609.344
 logger = logging.getLogger(__name__)
@@ -29,7 +32,7 @@ class RoutingError(Exception):
 
 @dataclass
 class Route:
-    coordinates: list[list[float]]  # [[lon, lat], ...] as returned by OSRM / GeoJSON
+    coordinates: "list[list[float]] | object"  # (n, 2) [lon, lat] array or list
     distance_miles: float
     duration_hours: float
 
@@ -57,10 +60,12 @@ def get_route(
     )
     if stats is not None:
         stats["routing_api_calls"] = stats.get("routing_api_calls", 0) + 1
+    t0 = time.perf_counter()
     try:
         resp = requests.get(
             url,
-            params={"overview": "full", "geometries": "geojson", "steps": "false"},
+            # polyline6 is ~4x smaller than GeoJSON and decodes fast with numpy.
+            params={"overview": "full", "geometries": "polyline6", "steps": "false"},
             headers={"User-Agent": cfg["HTTP_USER_AGENT"]},
             timeout=cfg["HTTP_TIMEOUT_SECONDS"],
         )
@@ -79,8 +84,12 @@ def get_route(
         raise RoutingError("The routing service couldn't build this route. Try again in a moment.")
 
     best = data["routes"][0]
+    geom = best["geometry"]
+    coords = geom["coordinates"] if isinstance(geom, dict) else polyline.decode(geom, 6)
+    if stats is not None:
+        stats["routing_ms"] = round((time.perf_counter() - t0) * 1000, 1)
     route = Route(
-        coordinates=best["geometry"]["coordinates"],
+        coordinates=coords,
         distance_miles=best["distance"] / METERS_PER_MILE,
         duration_hours=best["duration"] / 3600.0,
     )

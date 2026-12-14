@@ -145,8 +145,9 @@ FUEL_ROUTE = {
     "NOMINATIM_URL": os.environ.get(
         "NOMINATIM_URL", "https://nominatim.openstreetmap.org/search"
     ),
+    "PHOTON_URL": os.environ.get("PHOTON_URL", "https://photon.komoot.io/api/"),
     "HTTP_USER_AGENT": os.environ.get(
-        "HTTP_USER_AGENT", "fuel-route-planner/1.0 (assessment project)"
+        "HTTP_USER_AGENT", "fuel-route-planner/1.0 (+https://github.com/Muskansh7/fuel-route-optimizer-v2)"
     ),
     "HTTP_TIMEOUT_SECONDS": float(os.environ.get("HTTP_TIMEOUT_SECONDS", "15")),
     "VEHICLE_RANGE_MILES": 500.0,

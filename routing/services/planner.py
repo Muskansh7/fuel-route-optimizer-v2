@@ -58,12 +58,14 @@ def build_trip_plan(
     start_fuel_gallons = tank_gallons if start_fuel_gallons is None else start_fuel_gallons
     stop_penalty = cfg["STOP_PENALTY_DOLLARS"] if stop_penalty is None else stop_penalty
     stats = {"routing_api_calls": 0, "geocoding_api_calls": 0, "route_cache_hit": False}
+    t_geo = time.perf_counter()
 
     try:
         start = geocoding.geocode(start_query, stats)
         finish = geocoding.geocode(finish_query, stats)
     except geocoding.GeocodingError as exc:
         raise PlanningError(str(exc), status=400) from exc
+    stats["geocoding_ms"] = round((time.perf_counter() - t_geo) * 1000, 1)
 
     plan_key = "plan:" + hashlib.sha1(
         f"{start.latitude:.5f},{start.longitude:.5f};{finish.latitude:.5f},{finish.longitude:.5f};"
@@ -179,7 +181,11 @@ def build_trip_plan(
             **stats,
             "plan_cache_hit": False,
             "candidate_stations_on_route": int(len(idx)),
+            # Total server time, and the part that is our own work (not waiting on APIs).
             "compute_ms": round((time.perf_counter() - t0) * 1000, 1),
+            "planning_ms": round(
+                (time.perf_counter() - t0) * 1000 - stats.get("routing_ms", 0) - stats["geocoding_ms"], 1
+            ),
         },
     }
     cache.set(plan_key, result, cfg["ROUTE_CACHE_SECONDS"])

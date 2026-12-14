@@ -4,6 +4,7 @@ from unittest import mock
 
 import numpy as np
 
+from routing.services import polyline
 from routing.services.geocoding import lookup_city
 from routing.services.geometry import haversine_miles
 
@@ -32,7 +33,7 @@ def synthetic_route(cities, step_miles=1.0):
     return {
         "code": "Ok",
         "routes": [{
-            "geometry": {"type": "LineString", "coordinates": coords},
+            "geometry": polyline.encode(coords, 6),
             "distance": miles * 1609.344,
             "duration": miles / 60 * 3600,
         }],

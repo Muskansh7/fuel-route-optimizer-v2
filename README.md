@@ -85,7 +85,8 @@ POST takes the same fields as a JSON body.
     "average_price_paid": 2.969
   },
   "map_url": "http://127.0.0.1:8000/api/route/map/?start=...&finish=...",
-  "meta": {"routing_api_calls": 1, "geocoding_api_calls": 0, "route_cache_hit": false, "compute_ms": 140.2}
+  "meta": {"routing_api_calls": 1, "geocoding_api_calls": 0, "route_cache_hit": false,
+           "plan_cache_hit": false, "routing_ms": 610.4, "planning_ms": 180.2, "compute_ms": 791.0}
 }
 ```
 
@@ -115,7 +116,9 @@ All 6,626 US stations are matched. No geocoding API is needed, at load time or p
 
 **2. Few external calls.** `"City, ST"`, ZIP codes and `"lat,lon"` are resolved from the same
 offline gazetteer, so a normal request makes **one** HTTP call (OSRM). Only free-form
-addresses fall back to Nominatim (max 3 calls total). Routes are cached for 24 h, so
+addresses are looked up online: Nominatim, falling back to Photon (both OpenStreetMap, no key)
+because Nominatim refuses many shared cloud IPs. The route geometry is requested as compact
+`polyline6` (~0.3 MB instead of ~1.5 MB of GeoJSON coast to coast) and decoded with numpy. Routes are cached for 24 h, so
 repeated trips make **zero** calls. `meta` reports the call count on every response.
 
 **3. Finding stations on the route.** The OSRM polyline is densified to 0.5-mile spacing

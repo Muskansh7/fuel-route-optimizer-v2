@@ -131,7 +131,8 @@ class EdgeCaseTests(TestCase):
     def test_gap_longer_than_range_reports_location(self):
         # A 700-mile line over open water: no station anywhere near it.
         route = synthetic_route([("Dallas", "TX"), ("Waco", "TX")])
-        route["routes"][0]["geometry"]["coordinates"] = [[-140.0 + i * 0.01, 30.0] for i in range(1300)]
+        from routing.services import polyline
+        route["routes"][0]["geometry"] = polyline.encode([[-140.0 + i * 0.01, 30.0] for i in range(1300)])
         route["routes"][0]["distance"] = 700 * 1609.344
         with mock_osrm(route):
             resp = self.client.get("/api/route/", {"start": "30,-140", "finish": "30,-127"})
@@ -148,3 +149,37 @@ class EdgeCaseTests(TestCase):
     def test_frontend_and_healthcheck(self):
         self.assertContains(self.client.get("/"), "Fuel Route Planner")
         self.assertEqual(self.client.get("/healthz/").json()["stations_loaded"], 6626)
+
+
+class PolylineAndFallbackTests(TestCase):
+    def test_polyline6_roundtrip_matches_reference(self):
+        import numpy as np
+        from routing.services import polyline
+
+        rnd = np.random.default_rng(3)
+        pts = np.column_stack((rnd.uniform(-125, -66, 500), rnd.uniform(24, 49, 500))).round(6)
+        decoded = polyline.decode(polyline.encode(pts.tolist(), 6), 6)
+        self.assertTrue(np.allclose(decoded, pts, atol=1e-6))
+        # Known value from the Google polyline spec (precision 5).
+        ref = polyline.decode("_p~iF~ps|U_ulLnnqC_mqNvxq`@", 5)
+        self.assertTrue(np.allclose(ref, [[-120.2, 38.5], [-120.95, 40.7], [-126.453, 43.252]]))
+
+    def test_photon_used_when_nominatim_returns_html(self):
+        from unittest import mock
+
+        html = mock.Mock(status_code=200)
+        html.raise_for_status.return_value = None
+        html.json.side_effect = ValueError("Expecting value")
+        photon = mock.Mock(status_code=200)
+        photon.raise_for_status.return_value = None
+        photon.json.return_value = {"features": [
+            {"geometry": {"coordinates": [-0.12, 51.5]}, "properties": {"countrycode": "GB", "name": "London"}},
+            {"geometry": {"coordinates": [-77.0365, 38.8977]},
+             "properties": {"countrycode": "US", "name": "White House", "city": "Washington", "state": "DC"}},
+        ]}
+        stats = {}
+        with mock.patch("routing.services.geocoding.requests.get", side_effect=[html, photon]):
+            loc = geocode("1600 Pennsylvania Ave NW, Washington DC", stats)
+        self.assertEqual(loc.source, "photon")
+        self.assertAlmostEqual(loc.latitude, 38.8977)
+        self.assertEqual(stats["geocoding_api_calls"], 2)

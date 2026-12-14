@@ -128,7 +128,8 @@
       `${plan.meta.routing_api_calls} routing API call${plan.meta.routing_api_calls === 1 ? "" : "s"}`,
       `${plan.meta.geocoding_api_calls} geocoding calls`,
       plan.meta.plan_cache_hit ? "whole plan served from cache" : plan.meta.route_cache_hit ? "route served from cache" : "fresh route",
-      `${plan.meta.compute_ms} ms server compute`,
+      plan.meta.plan_cache_hit ? `${plan.meta.compute_ms} ms on the server`
+        : `server: ${plan.meta.routing_ms ?? 0} ms routing API + ${plan.meta.planning_ms} ms planning`,
       `cheapest possible fuel: $${money(plan.summary.cheapest_possible_fuel_cost)}`,
       `${plan.meta.candidate_stations_on_route} stations near the route`,
     ];

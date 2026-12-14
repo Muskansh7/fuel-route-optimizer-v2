@@ -160,6 +160,48 @@ def geocode(query: str, stats: dict | None = None) -> Location:
 
 
 def _nominatim(query: str, stats: dict | None) -> Location:
+    """Nominatim first; Photon (also OpenStreetMap, no key) if Nominatim refuses us.
+
+    Nominatim blocks many shared cloud IPs and then answers with an HTML page."""
+    try:
+        return _nominatim_only(query, stats)
+    except GeocodingError as first_error:
+        try:
+            return _photon(query, stats)
+        except GeocodingError:
+            raise first_error
+
+
+def _photon(query: str, stats: dict | None) -> Location:
+    cfg = settings.FUEL_ROUTE
+    if stats is not None:
+        stats["geocoding_api_calls"] = stats.get("geocoding_api_calls", 0) + 1
+    try:
+        resp = requests.get(
+            cfg["PHOTON_URL"],
+            params={"q": query, "limit": 5, "lang": "en"},
+            headers={"User-Agent": cfg["HTTP_USER_AGENT"]},
+            timeout=cfg["HTTP_TIMEOUT_SECONDS"],
+        )
+        resp.raise_for_status()
+        features = resp.json().get("features", [])
+    except (requests.RequestException, ValueError) as exc:
+        logger.warning("Photon lookup failed for %r: %s", query, exc)
+        raise GeocodingError(
+            f"Couldn't look up '{query}' right now. Use 'City, ST', a ZIP code or 'lat,lon' instead."
+        ) from exc
+    for f in features:
+        props = f.get("properties", {})
+        lon, lat = f.get("geometry", {}).get("coordinates", [None, None])
+        if props.get("countrycode", "").upper() == "US" and lat is not None and in_usa(lat, lon):
+            label = ", ".join(x for x in (props.get("name"), props.get("city"), props.get("state")) if x)
+            return Location(query, float(lat), float(lon), label or query, "photon")
+    raise GeocodingError(
+        f"Could not find '{query}' in the USA. Try 'City, ST', a ZIP code or 'lat,lon'."
+    )
+
+
+def _nominatim_only(query: str, stats: dict | None) -> Location:
     cfg = settings.FUEL_ROUTE
     if stats is not None:
         stats["geocoding_api_calls"] = stats.get("geocoding_api_calls", 0) + 1
